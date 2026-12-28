@@ -1,27 +1,25 @@
+import 'dotenv/config';
 import OpenAI from 'openai';
 import WebSocket from 'ws';
+import { buildChatClientOptions, buildRealtimeHeaders, buildRealtimeUrl, getProviderConfig } from './providers';
+
+const provider = getProviderConfig();
 
 export function createOpenAIWebSocket() {
-    return new WebSocket("wss://api.openai.com/v1/realtime?model=gpt-4o-realtime-preview-2024-10-01", {
-        headers: {
-            "Authorization": "Bearer " + process.env.OPENAI_API_KEY,
-            "OpenAI-Beta": "realtime=v1",
-        },
-    });
+    const headers = buildRealtimeHeaders(provider);
+    return new WebSocket(buildRealtimeUrl(provider), { headers });
 }
 
-export const openaiClient = new OpenAI({
-    apiKey: process.env.OPENAI_API_KEY,
-});
+export const openaiClient = new OpenAI(buildChatClientOptions(provider));
 
 
 export async function createOpenAICompletion(fileBuffer: Buffer) {
     const base64str = fileBuffer.toString('base64');
 
     return await openaiClient.chat.completions.create({
-        model: "gpt-4o-audio-preview",
+        model: provider.chatModel,
         modalities: ["text", "audio"],
-        audio: { voice: "alloy", format: "wav" },
+        audio: { voice: provider.chatVoice as any, format: "wav" },
         messages: [
             {
                 role: "system",
@@ -40,10 +38,10 @@ export async function createOpenAICompletionStream(fileBuffer: Buffer) {
     const base64str = fileBuffer.toString('base64');
 
     return await openaiClient.chat.completions.create({
-        model: "gpt-4o-audio-preview",
+        model: provider.chatModel,
         modalities: ["text", "audio"],
         audio: { 
-            voice: "alloy", 
+            voice: provider.chatVoice as any, 
             format: "pcm16" 
         },
         messages: [
@@ -70,15 +68,18 @@ export function handleOpenAIMessage(message: WebSocket.Data, clientWs: WebSocket
     console.log("Received from OpenAI:", parsedMessage.type);
 
     switch (parsedMessage.type) {
-        case 'conversation.item.created':
-            console.log("Conversation item created:", parsedMessage.item.content);
+        case 'conversation.item.added':
+        case 'conversation.item.done':
+            console.log("Conversation item:", parsedMessage.item?.content);
             break;
         case 'response.output_item.done':
             handleResponseComplete(parsedMessage, clientWs);
             break;
+        case 'response.output_audio.delta':
         case 'response.audio.delta':
             handleAudioDelta(parsedMessage, connectedClients);
             break;
+        case 'response.output_audio_transcript.delta':
         case 'response.audio_transcript.delta':
             console.log("Received audio transcript delta:", parsedMessage.delta);
             break;

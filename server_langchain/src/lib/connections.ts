@@ -1,9 +1,8 @@
 import { AudioConfig, AudioManager } from "./audio";
 import { convertAudioToPCM16, createStreamFromWebsocket } from "./utils";
+import { buildRealtimeHeaders, buildRealtimeUrl, getProviderConfig, ProviderConfig } from "./providers";
 import WebSocket from "ws";
 
-const DEFAULT_MODEL = "gpt-4o-realtime-preview";
-const DEFAULT_URL = "wss://api.openai.com/v1/realtime";
 const DEFAULT_AUDIO_CONFIG: AudioConfig = {
     sampleRate: 44100,  // ESP32 default sample rate
     channels: 1,        // Mono audio
@@ -16,6 +15,7 @@ class OpenAIWebSocketConnection {
     apiKey?: string;
     model: string;
     audioConfig: AudioConfig;
+    provider: ProviderConfig;
     private isRecording: boolean = true;
     private audioManager: AudioManager;
 
@@ -26,20 +26,22 @@ class OpenAIWebSocketConnection {
         audioConfig?: AudioConfig;
         audioManager: AudioManager;
     }) {
-        this.url = params.url ?? DEFAULT_URL;
-        this.model = params.model ?? DEFAULT_MODEL;
-        this.apiKey = params.apiKey ?? process.env.OPENAI_API_KEY;
+        const provider = getProviderConfig();
+        this.provider = {
+            ...provider,
+            realtimeUrl: params.url ?? provider.realtimeUrl,
+            realtimeModel: params.model ?? provider.realtimeModel,
+        };
+        this.url = this.provider.realtimeUrl;
+        this.model = this.provider.realtimeModel;
+        this.apiKey = params.apiKey ?? this.provider.apiKey;
         this.audioConfig = params.audioConfig ?? DEFAULT_AUDIO_CONFIG;
         this.audioManager = params.audioManager;
     }
 
     async connect() {
-        const headers = {
-            Authorization: `Bearer ${this.apiKey}`,
-            "OpenAI-Beta": "realtime=v1",
-        };
-
-        const finalUrl = `${this.url}?model=${this.model}`;
+        const headers = buildRealtimeHeaders(this.provider, this.apiKey);
+        const finalUrl = buildRealtimeUrl(this.provider, this.url, this.model);
         this.ws = new WebSocket(finalUrl, { headers });
         await new Promise<void>((resolve, reject) => {
             if (!this.ws) {

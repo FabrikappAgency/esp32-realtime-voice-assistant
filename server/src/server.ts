@@ -5,6 +5,7 @@ IA Assistant
 /////////////////////////////////////////////////////////////////
 
 import path from 'path';
+import 'dotenv/config';
 import express from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 const app = express();

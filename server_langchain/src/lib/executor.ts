@@ -64,7 +64,6 @@ class VoiceToolExecutor {
         return {
             type: "conversation.item.create",
             item: {
-                id: toolCall.call_id,
                 call_id: toolCall.call_id,
                 type: "function_call_output",
                 output: resultStr,
@@ -82,7 +81,6 @@ class VoiceToolExecutor {
                 yield {
                     type: "conversation.item.create",
                     item: {
-                        id: toolCall.call_id,
                         call_id: toolCall.call_id,
                         type: "function_call_output",
                         output: `Error: ${error.message}`,

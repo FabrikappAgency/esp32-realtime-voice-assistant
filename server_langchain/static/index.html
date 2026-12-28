@@ -124,7 +124,7 @@
                 ws.onmessage = event => {
 
                     const data = JSON.parse(event.data);
-                    if (data?.type !== 'response.audio.delta') return;
+                    if (data?.type !== 'response.output_audio.delta' && data?.type !== 'response.audio.delta') return;
 
                     const binary = atob(data.delta);
                     const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));

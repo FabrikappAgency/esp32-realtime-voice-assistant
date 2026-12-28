@@ -10,9 +10,11 @@ import { TOOLS } from "./tools";
 import { Tool } from "@langchain/core/tools";
 import { createAsyncIterableFromWebSocket } from "./lib/utils";
 import { OpenAIVoiceReactAgent } from "./lib/agent";
+import { getProviderConfig } from "./lib/providers";
 
 const app = new Hono();
 const WS_PORT = 8888;
+const provider = getProviderConfig();
 const connectedClients = new Set<WebSocket>();
 
 const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
@@ -24,7 +26,7 @@ app.get(
   "/device",
   upgradeWebSocket((c) => ({
     onOpen: async (c, ws) => {
-      if (!process.env.OPENAI_API_KEY) {
+      if (!provider.apiKey) {
         return ws.close();
       }
 
@@ -38,7 +40,7 @@ app.get(
             // Convert base64 to buffer if data is a base64 string
             try {
               const parsed = JSON.parse(data);
-              if (parsed.type === "response.audio.delta" && parsed.delta) {
+              if ((parsed.type === "response.output_audio.delta" || parsed.type === "response.audio.delta") && parsed.delta) {
                 const audioBuffer = Buffer.from(parsed.delta, 'base64');
                 // Send audio data in chunks that ESP32 can handle
                 const CHUNK_SIZE = 1024; // ESP32 friendly chunk size
@@ -60,9 +62,11 @@ app.get(
       const agent = new OpenAIVoiceReactAgent({
         instructions: INSTRUCTIONS,
         tools: TOOLS as Tool[],
-        model: "gpt-4o-realtime-preview",
+        model: provider.realtimeModel,
+        voice: provider.voice,
+        transcriptionModel: provider.transcriptionModel,
         audioConfig: {
-          sampleRate: 24000,  // Match ESP32 sample rate
+          sampleRate: provider.outputSampleRate,
           channels: 1,
           bitDepth: 16
         }
@@ -87,4 +91,4 @@ const server = serve({
 
 injectWebSocket(server);
 
-console.log(`Server is running on port ${WS_PORT}`);
+console.log(`Server is running on port ${WS_PORT} (provider=${provider.provider}, model=${provider.realtimeModel})`);

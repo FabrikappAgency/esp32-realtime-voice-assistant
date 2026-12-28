@@ -16,6 +16,21 @@ yarn
 
 You will also need to copy the provided `.env.example` file to `.env` and fill in your OpenAI and Tavily keys.
 
+### Multiple model providers
+
+The Realtime connection supports provider presets selected with `AI_PROVIDER`:
+
+| `AI_PROVIDER` | Endpoint/auth | Realtime protocol |
+| --- | --- | --- |
+| `openai` (default) | OpenAI official API, `Authorization: Bearer` | OpenAI Realtime GA |
+| `azure` | Azure OpenAI endpoint, `api-key` header | OpenAI Realtime GA (classic deployment or v1 URL) |
+| `qwen` / `dashscope` | DashScope compatible endpoint, `Authorization: Bearer` | Qwen-Omni-Realtime |
+| `custom` | Any OpenAI-compatible endpoint via `AI_BASE_URL` / `AI_REALTIME_URL` | Configurable via `AI_REALTIME_PROTOCOL=openai-ga\|qwen-omni` |
+
+Generic variables such as `AI_API_KEY`, `AI_REALTIME_URL`, `AI_REALTIME_MODEL`, `AI_REALTIME_VOICE`, `AI_TRANSCRIPTION_MODEL`, `AI_INPUT_SAMPLE_RATE`, `AI_OUTPUT_SAMPLE_RATE`, `AI_AUTH_HEADER`, `AI_AUTH_SCHEME`, `AI_EXTRA_HEADERS` (JSON), and `AI_EXTRA_QUERY` (JSON) override preset values. Existing `OPENAI_*` variables remain supported as fallbacks. See [`.env.example`](./.env.example) for Azure and Qwen examples.
+
+Note that different providers support different models and capabilities; use a realtime audio-capable model for `/device` conversations. Existing tools are mapped to each provider's Realtime function schema automatically.
+
 ## Running the project
 
 ```bash

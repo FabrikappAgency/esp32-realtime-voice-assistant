@@ -8,17 +8,28 @@ import decodeAudio from 'audio-decode';
 import WebSocket from "ws";
 import { OpenAIWebSocketConnection } from "./connections";
 import { VoiceToolExecutor } from "./executor";
+import {
+    buildResponseCreateEvent,
+    buildSessionUpdate,
+    buildUserAudioEvents,
+    getProviderConfig,
+} from "./providers";
 
 // Constants
 const EVENTS_TO_IGNORE = [
     "response.function_call_arguments.delta",
     "rate_limits.updated",
+    "response.output_audio_transcript.delta",
     "response.audio_transcript.delta",
     "response.created",
     "response.content_part.added",
     "response.content_part.done",
     "conversation.item.created",
+    "conversation.item.added",
+    "conversation.item.done",
+    "response.output_audio.done",
     "response.audio.done",
+    "response.output_item.added",
     "session.created",
     "session.updated",
     "response.done",
@@ -45,6 +56,8 @@ export interface OpenAIVoiceReactAgentOptions {
     tools?: Tool[];
     url?: string;
     audioConfig?: AudioConfig;
+    voice?: string;
+    transcriptionModel?: string;
 }
 
 export class OpenAIVoiceReactAgent {
@@ -52,6 +65,8 @@ export class OpenAIVoiceReactAgent {
     protected connection: OpenAIWebSocketConnection;
     protected instructions?: string;
     protected tools: Tool[];
+    protected voice: string;
+    protected transcriptionModel: string;
     protected BUFFER_SIZE = 4800;
 
     // Public properties
@@ -71,8 +86,11 @@ export class OpenAIVoiceReactAgent {
             audioConfig: params.audioConfig,
             audioManager: this.audioManager
         });
+        const provider = getProviderConfig();
         this.instructions = params.instructions;
         this.tools = params.tools ?? [];
+        this.voice = params.voice ?? provider.voice;
+        this.transcriptionModel = params.transcriptionModel ?? provider.transcriptionModel;
     }
 
     public startRecordingSession(): void {
@@ -105,7 +123,7 @@ export class OpenAIVoiceReactAgent {
                 return;
             }
 
-            const base64 = convertAudioToPCM16(buffer);
+            const base64 = convertAudioToPCM16(buffer, 44100, this.connection.provider.inputSampleRate);
             await this.sendAudioEvent(base64);
 
         } catch (error) {
@@ -123,25 +141,13 @@ export class OpenAIVoiceReactAgent {
             return;
         }
 
-        const eventAudio = {
-            type: 'conversation.item.create',
-            item: {
-                type: 'message',
-                role: 'user',
-                content: [{
-                    type: 'input_audio',
-                    audio: base64Audio
-                }]
-            }
-        };
-
         try {
-            this.connection.sendEvent(eventAudio);
+            for (const event of buildUserAudioEvents(this.connection.provider, base64Audio)) {
+                this.connection.sendEvent(event);
+            }
             // Wait for the audio event to be processed
             await new Promise(resolve => setTimeout(resolve, 2000));
-            this.connection.sendEvent({
-                type: 'response.create'
-            });
+            this.connection.sendEvent(buildResponseCreateEvent());
         } catch (error) {
             console.error('Error sending audio event:', error);
             throw error;
@@ -216,23 +222,22 @@ export class OpenAIVoiceReactAgent {
     private async initializeConnection(toolsByName: Record<string, StructuredTool>): Promise<void> {
         await this.connection.connect();
 
+        const provider = this.connection.provider;
         const toolDefs = Object.values(toolsByName).map((tool) => ({
-            type: "function",
             name: tool.name,
             description: tool.description,
             parameters: zodToJsonSchema(tool.schema),
         }));
 
-        this.connection.sendEvent({
-            type: "session.update",
-            session: {
-                instructions: this.instructions,
-                input_audio_transcription: { model: "whisper-1" },
-                tools: toolDefs,
-                input_audio_format: "pcm16",
-                output_audio_format: "pcm16",
-            },
-        });
+        this.connection.sendEvent(buildSessionUpdate(provider, {
+            model: this.connection.model,
+            voice: this.voice,
+            transcriptionModel: this.transcriptionModel,
+            instructions: this.instructions,
+            tools: toolDefs,
+            inputSampleRate: provider.inputSampleRate,
+            outputSampleRate: provider.outputSampleRate,
+        }));
     }
 
     private async handleStreamEvents(
@@ -277,7 +282,7 @@ export class OpenAIVoiceReactAgent {
         switch (streamKey) {
             case "tool_outputs":
                 this.connection.sendEvent(data);
-                this.connection.sendEvent({ type: "response.create", response: {} });
+                this.connection.sendEvent(buildResponseCreateEvent());
                 break;
 
             case "output_speaker":
@@ -293,13 +298,14 @@ export class OpenAIVoiceReactAgent {
     ): Promise<void> {
         const { type } = data;
 
-        if (type === "response.audio.delta" || type === "response.audio_buffer.speech_started") {
-            await sendOutputChunk(JSON.stringify(data));
+        if (type === "response.output_audio.delta" || type === "response.audio.delta") {
+            const audioEvent = type === "response.output_audio.delta" ? data : { ...data, type: "response.output_audio.delta" };
+            await sendOutputChunk(JSON.stringify(audioEvent));
         } else if (type === "error") {
             console.error("error:", data);
         } else if (type === "response.function_call_arguments.done") {
             toolExecutor.addToolCall(data);
-        } else if (type === "response.audio_transcript.done") {
+        } else if (type === "response.output_audio_transcript.done" || type === "response.audio_transcript.done") {
             console.log("model:", data.transcript);
         } else if (type === "conversation.item.input_audio_transcription.completed") {
             console.log("user:", data.transcript);
